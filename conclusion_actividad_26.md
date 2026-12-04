@@ -1,0 +1,3 @@
+# Conclusión — Actividad 26
+
+GIN atiende operadores sobre JSONB y búsqueda textual; BRIN resume la dimensión temporal de recorded_at; GiST permite consultas de pertenencia sobre rangos. Cada consulta se contrasta primero por sus filas y después por su plan. La semilla pequeña puede favorecer escaneos secuenciales. El refresco de la vista materializada debe conservar los seis eventos y el volumen bruto 1 000.
