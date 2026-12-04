@@ -1,0 +1,3 @@
+# Conclusión — Actividad 25
+
+La actividad compara consultas y planes antes y después de índices alineados con sus predicados. El índice compuesto sirve a búsquedas por cuenta y fecha; el índice parcial representa únicamente cuentas activas. El optimizador puede seguir prefiriendo Seq Scan con una semilla pequeña. La conclusión debe describir los planes realmente observados, no tiempos o mejoras supuestos.
