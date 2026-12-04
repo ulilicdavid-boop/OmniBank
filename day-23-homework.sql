@@ -3,34 +3,51 @@ CREATE OR REPLACE PROCEDURE core.prc_record_withdrawal(p_account_id uuid,p_amoun
 LANGUAGE plpgsql AS $$
 DECLARE v_account_id uuid;
 BEGIN
- IF p_amount IS NULL OR p_amount<=0 THEN RAISE EXCEPTION 'El importe del retiro debe ser positivo'; END IF;
- UPDATE core.accounts SET balance=balance-p_amount,updated_at=CURRENT_TIMESTAMP
+ IF p_amount IS NULL OR p_amount<=0 THEN
+  RAISE EXCEPTION 'amount must be positive';
+ END IF;
+ UPDATE core.accounts
+ SET balance=balance-p_amount,updated_at=CURRENT_TIMESTAMP
  WHERE account_id=p_account_id AND is_active AND balance>=p_amount
  RETURNING account_id INTO v_account_id;
- IF NOT FOUND THEN RAISE EXCEPTION 'Cuenta inexistente/inactiva o fondos insuficientes'; END IF;
+ IF NOT FOUND THEN
+  RAISE EXCEPTION 'account missing, inactive or insufficient funds';
+ END IF;
  INSERT INTO core.transactions(account_id,amount,tx_type,description)
  VALUES(v_account_id,p_amount,'WITHDRAWAL','Retiro registrado por procedimiento');
 END;
 $$;
 
--- Ensayo de fondos insuficientes; el error se captura y la llamada atómica no deja cambios.
+-- Control negativo: el retiro superior al saldo debe fallar y no modificarlo.
 DO $$
+DECLARE before_balance numeric; after_balance numeric;
 BEGIN
+ SELECT balance INTO before_balance FROM core.accounts
+ WHERE account_number='ACCT-1001';
  BEGIN
   CALL core.prc_record_withdrawal(
-   (SELECT account_id FROM core.accounts WHERE account_number='ACCT-1001'),999999);
-  RAISE EXCEPTION 'La prueba esperaba rechazo por fondos insuficientes';
- EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'Rechazo esperado: %',SQLERRM;
+   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',100000);
+  RAISE EXCEPTION 'insufficient-funds call unexpectedly succeeded';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'account missing, inactive or insufficient funds' THEN RAISE; END IF;
  END;
+ SELECT balance INTO after_balance FROM core.accounts
+ WHERE account_number='ACCT-1001';
+ ASSERT after_balance=before_balance,'rejected withdrawal changed balance';
 END;
 $$;
 
--- Prueba válida reversible.
+-- Prueba válida reversible: el importe y el evento solo existen dentro de la transacción.
+SELECT balance AS before_trial FROM core.accounts WHERE account_number='ACCT-1001';
+SELECT COUNT(*) AS events_before_trial FROM core.transactions
+WHERE account_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 BEGIN;
-CALL core.prc_record_withdrawal((SELECT account_id FROM core.accounts WHERE account_number='ACCT-1001'),5);
-SELECT account_number,balance FROM core.accounts WHERE account_number='ACCT-1001';
-SELECT t.amount,t.tx_type FROM core.transactions t JOIN core.accounts a USING(account_id)
-WHERE a.account_number='ACCT-1001' ORDER BY t.tx_timestamp DESC,t.transaction_id DESC LIMIT 1;
+CALL core.prc_record_withdrawal('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',25);
+SELECT balance AS trial_balance FROM core.accounts WHERE account_number='ACCT-1001';
+SELECT COUNT(*) AS trial_events FROM core.transactions
+WHERE account_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 ROLLBACK;
-SELECT account_number,balance FROM core.accounts WHERE account_number='ACCT-1001';
--- Tras las pruebas se restaura balance 4950 y el recuento previo de eventos.
+SELECT balance AS after_rollback FROM core.accounts WHERE account_number='ACCT-1001';
+SELECT COUNT(*) AS events_after_rollback FROM core.transactions
+WHERE account_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+-- El balance esperado de ACCT-1001 permanece en 4950.
